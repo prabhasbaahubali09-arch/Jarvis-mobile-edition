@@ -110,3 +110,25 @@ speak=t=>{
     speechSynthesis.speak(u);
   });
 };
+unlockVoice=()=>{};
+speak=t=>{
+  speechSynthesis.cancel();
+  const v=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));
+  t.replace(/[*#`_]/g,'').split(/(?<=[.!?])\s+/).forEach(s=>{
+    const u=new SpeechSynthesisUtterance(s);
+    u.lang='en-US';
+    if(v) u.voice=v;
+    speechSynthesis.speak(u);
+  });
+};
+unlockVoice=()=>{};
+speak=t=>{
+  speechSynthesis.cancel();
+  const v=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));
+  t.replace(/[*#`_]/g,'').split(/(?<=[.!?])\s+/).forEach(s=>{
+    const u=new SpeechSynthesisUtterance(s);
+    u.lang='en-US';
+    if(v) u.voice=v;
+    speechSynthesis.speak(u);
+  });
+};
