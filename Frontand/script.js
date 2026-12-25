@@ -31,7 +31,7 @@ async function callGemini(p){
         'https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',
         {method:'POST',
          headers:{'Content-Type':'application/json','x-goog-api-key':key},
-         body:JSON.stringify({contents:[{parts:[{text:p}]}]})});
+         body:JSON.stringify({system_instruction:{parts:[{text:'You are Jarvis. Answer briefly. Current date and time: '+new Date().toString()}]},contents:[{parts:[{text:p}]}]})});
       const data=await res.json();
       if(data.error){
         if(/api key/i.test(data.error.message)) localStorage.removeItem('gkey');
