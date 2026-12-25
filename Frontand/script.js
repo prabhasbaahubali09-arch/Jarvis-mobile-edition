@@ -99,3 +99,14 @@ if(SR){
 }
 const oldCall=callGemini;
 callGemini=p=>oldCall('You are Jarvis. Answer briefly. Current date and time: '+new Date().toString()+'. User says: '+p);
+unlockVoice=()=>{};
+speak=t=>{
+  speechSynthesis.cancel();
+  const v=speechSynthesis.getVoices().find(v=>v.localService&&v.lang.startsWith('en'));
+  t.replace(/[*#`_]/g,'').split(/(?<=[.!?])\s+/).forEach(s=>{
+    const u=new SpeechSynthesisUtterance(s);
+    u.lang='en-US';
+    if(v) u.voice=v;
+    speechSynthesis.speak(u);
+  });
+};
