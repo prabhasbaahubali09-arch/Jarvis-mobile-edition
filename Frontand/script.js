@@ -17,6 +17,95 @@ async function handleTools(text) {
     }
   }
 
+  const openSite = (url, name) => window.open(url)
+    ? `Opening ${name}, Boss.`
+    : `Please allow pop-ups so I can open ${name}, Boss.`;
+  const clean = text.trim().replace(/^jarvis[, ]+/i, '').replace(/[.!?]+$/, '');
+  const c = clean.toLowerCase();
+  let m;
+
+  // Open apps and sites
+  const sites = {
+    youtube: 'https://www.youtube.com', google: 'https://www.google.com',
+    whatsapp: 'https://web.whatsapp.com', instagram: 'https://www.instagram.com',
+    facebook: 'https://www.facebook.com', gmail: 'https://mail.google.com',
+    spotify: 'https://open.spotify.com', github: 'https://github.com'
+  };
+  m = c.match(/^(?:please )?open (?:the )?(\w+)(?: app)?(?: please)?$/);
+  if (m && Object.hasOwn(sites, m[1])) return openSite(sites[m[1]], m[1]);
+
+  // Google search
+  m = clean.match(/^(?:search(?: for)?|google) (.+)/i);
+  if (m && !/youtube/i.test(c)) {
+    return openSite('https://www.google.com/search?q=' + encodeURIComponent(m[1]), 'Google');
+  }
+
+  // Maps
+  m = clean.match(/^(?:navigate to|directions to|map of) (.+)/i);
+  if (m) {
+    return openSite('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(m[1]), 'Maps');
+  }
+
+  // Phone call
+  m = c.match(/^call (\+?[\d\s-]{3,})$/);
+  if (m) {
+    window.location.href = 'tel:' + m[1].replace(/[\s-]/g, '');
+    return 'Opening the dialer, Boss.';
+  }
+
+  // Calculator (only digits and operators get through)
+  m = c.match(/^(?:calculate|what is|what's) ([\d\s+\-*/().]+)$/);
+  if (m && /\d\s*[+\-*/]/.test(m[1])) {
+    try {
+      const result = Function('"use strict"; return (' + m[1] + ')')();
+      return Number.isFinite(result) ? `The answer is ${+result.toFixed(6)}, Boss.`
+                                     : 'I cannot calculate that, Boss.';
+    } catch (e) {
+      return 'I cannot calculate that, Boss.';
+    }
+  }
+
+  // Notes
+  m = clean.match(/^(?:take a note|note|remember)[:,]? (.+)/i);
+  if (m) {
+    try {
+      const notes = JSON.parse(localStorage.getItem('notes') || '[]');
+      localStorage.setItem('notes', JSON.stringify([...notes, m[1]]));
+      return 'Noted, Boss.';
+    } catch (e) {
+      return 'I could not save that note, Boss.';
+    }
+  }
+  if (/^(read|show)( my)? notes$/.test(c)) {
+    try {
+      const notes = JSON.parse(localStorage.getItem('notes') || '[]');
+      return notes.length ? 'Your notes: ' + notes.join('; ') : 'You have no notes, Boss.';
+    } catch (e) {
+      return 'I could not read your notes, Boss.';
+    }
+  }
+
+  // Date
+  if (/^(what('s| is) )?(the |today's )?(date|day)( is it)?( today)?$/.test(c)) {
+    return 'Today is ' + new Date().toLocaleDateString('en-IN',
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ', Boss.';
+  }
+
+  // Battery (not supported on every phone)
+  if (/^(check )?(my )?battery( level| status)?$/.test(c)) {
+    if (!navigator.getBattery) return 'This browser does not share battery level, Boss.';
+    const battery = await navigator.getBattery();
+    return `Battery is at ${Math.round(battery.level * 100)} percent, Boss.`;
+  }
+
+  // Coin and dice
+  if (/^(flip|toss) a coin$/.test(c)) {
+    return (Math.random() < 0.5 ? 'Heads' : 'Tails') + ', Boss.';
+  }
+  if (/^roll (a |the )?(dice|die)$/.test(c)) {
+    return `You rolled ${1 + Math.floor(Math.random() * 6)}, Boss.`;
+  }
+
   // YouTube play
   if (/\b(play|youtube)\b/.test(t)) {
     const q = text.replace(/\b(play|search|(on |in )?youtube)\b/gi, '')
