@@ -163,3 +163,17 @@ async function send() {
 // ---------- Buttons ----------
 $('send').onclick = () => { unlockVoice(); send(); };
 input.onkeydown = e => { if (e.key === 'Enter') { unlockVoice(); send(); } };
+// Clear all memory
+const clearBtn = document.createElement('button');
+clearBtn.textContent = 'CLEAR ALL';
+clearBtn.style.margin = '12px 0';
+document.querySelector('.input-area').after(clearBtn);
+
+clearBtn.onclick = () => {
+  if (busy) return;
+  if (!confirm('Clear all chat memory?')) return;
+  memory = [];
+  store.del('jarvis_memory');
+  chat.textContent = '';
+  if (synth) synth.cancel();
+};
