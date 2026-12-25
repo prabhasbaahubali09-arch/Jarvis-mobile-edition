@@ -1,46 +1,24 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S.</title>
-<style>
-  :root { color-scheme: dark; --bg:#071a24; --panel:#0e2a38; --line:#1f4c60; --text:#e6f6fb; --arc:#6fd6f2; --warn:#ffb86b; }
-  * { box-sizing: border-box; }
-  body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, sans-serif; }
-  header, footer { padding:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  header { border-bottom:1px solid var(--line); }
-  h1 { margin:0 auto 0 0; font-size:20px; color:var(--arc); }
-  #status { width:100%; font-size:13px; color:var(--warn); }
-  #chat { flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
-  .user, .ai { max-width:85%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .user { align-self:flex-end; background:var(--line); }
-  .ai { align-self:flex-start; background:var(--panel); border-left:3px solid var(--arc); }
-  input { flex:1; min-width:0; padding:12px; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--text); font:inherit; }
-  button { padding:10px 14px; border-radius:10px; border:1px solid var(--arc); background:transparent; color:var(--arc); font:inherit; cursor:pointer; }
-  button.live { background:var(--arc); color:var(--bg); }
-  button:disabled { opacity:.4; }
-</style>
-</head>
-<body>
-<header>
-  <h1>J.A.R.V.I.S.</h1>
-  <button id="voice">Voice on</button>
-  <button id="keyBtn">Change key</button>
-  <button id="clear">Clear</button>
-  <div id="status"></div>
-</header>
-<main id="chat" aria-live="polite"></main>
-<footer>
-  <button id="mic">Talk</button>
-  <input id="msg" placeholder="Ask something" autocomplete="off">
-  <button id="send">Send</button>
-</footer>
-
-<script>
 const MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 const $ = id => document.getElementById(id);
-const chat = $('chat'), input = $('msg'), mic = $('mic'), statusEl = $('status');
+const chat = $('chat'), input = $('msg');
+
+// Add a Talk button and a status line to the existing page
+const mic = document.createElement('button');
+mic.textContent = 'TALK';
+$('send').before(mic);
+const statusEl = document.createElement('div');
+chat.before(statusEl);
+
+// Update the status panel
+function setStatus(el, ok) {
+  if (!el) return;
+  el.textContent = ok ? ' ONLINE' : ' LOCKED';
+  el.className = ok ? 'on' : 'off';
+}
+const row = name => [...document.querySelectorAll('.row')]
+  .find(r => r.textContent.includes(name))?.querySelector('b');
+setStatus(row('VOICE'), 'speechSynthesis' in window);
+try { localStorage.setItem('t', '1'); localStorage.removeItem('t'); setStatus($('memoryStatus'), true); } catch {}
 
 // Storage that never crashes the app
 const store = {
@@ -96,14 +74,14 @@ if (Recognition) {
   rec = new Recognition();
   rec.lang = 'en-IN';
   rec.interimResults = true;
-  rec.onstart = () => { listening = true; mic.textContent = 'Stop'; mic.classList.add('live'); statusEl.textContent = 'Listening...'; };
+  rec.onstart = () => { listening = true; mic.textContent = 'STOP'; mic.classList.add('live'); statusEl.textContent = 'Listening...'; };
   rec.onresult = e => {
     input.value = Array.from(e.results).map(r => r[0].transcript).join('');
     if (e.results[e.results.length - 1].isFinal) send();
   };
   rec.onerror = e => { statusEl.textContent = 'Mic error: ' + e.error + '. Check microphone permission.'; };
   rec.onend = () => {
-    listening = false; mic.textContent = 'Talk'; mic.classList.remove('live');
+    listening = false; mic.textContent = 'TALK'; mic.classList.remove('live');
     if (statusEl.textContent === 'Listening...') statusEl.textContent = '';
   };
 } else {
@@ -185,13 +163,3 @@ async function send() {
 // ---------- Buttons ----------
 $('send').onclick = () => { unlockVoice(); send(); };
 input.onkeydown = e => { if (e.key === 'Enter') { unlockVoice(); send(); } };
-$('voice').onclick = () => {
-  voiceOn = !voiceOn;
-  $('voice').textContent = voiceOn ? 'Voice on' : 'Voice off';
-  if (!voiceOn && synth) synth.cancel();
-};
-$('keyBtn').onclick = () => { forgetKey(); getKey(); };
-$('clear').onclick = () => { memory = []; store.del('jarvis_memory'); chat.textContent = ''; if (synth) synth.cancel(); };
-</script>
-</body>
-</html>
