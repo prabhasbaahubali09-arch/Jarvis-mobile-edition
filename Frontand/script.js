@@ -65,3 +65,68 @@ async function handleTools(text) {
 
   return null; // No tool matched: fall through to Gemini
 }
+
+// 4. VOICE
+function speak(message) {
+  addMessage('J.A.R.V.I.S', message);
+  if ('speechSynthesis' in window) {
+    speechSynthesis.speak(new SpeechSynthesisUtterance(message));
+  }
+}
+
+// 5. CHAT
+function addMessage(who, message) {
+  const chat = document.getElementById('chat');
+  chat.textContent += `${who}: ${message}\n`;
+  chat.scrollTop = chat.scrollHeight;
+}
+
+// 6. GEMINI BRAIN
+// The key is typed in once and kept in this browser. Never write it in this file: the repo is public.
+async function askGemini(text) {
+  let key = null;
+  try { key = localStorage.getItem('geminiKey'); } catch (e) {}
+  if (!key) {
+    key = (prompt('Paste your Gemini API key') || '').trim();
+    if (!key) return 'I need a Gemini API key for that, Boss.';
+    try { localStorage.setItem('geminiKey', key); } catch (e) {}
+  }
+  try {
+    const r = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: 'You are J.A.R.V.I.S. Reply briefly and call the user Boss.' }] },
+          contents: [{ role: 'user', parts: [{ text }] }]
+        })
+      });
+    const d = await r.json();
+    if (!r.ok) {
+      const message = d.error?.message || 'HTTP ' + r.status;
+      if (/api key/i.test(message)) {
+        try { localStorage.removeItem('geminiKey'); } catch (e) {}
+      }
+      return 'Gemini error: ' + message;
+    }
+    return d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'No answer, Boss.';
+  } catch (e) {
+    return 'I cannot reach Gemini, Boss.';
+  }
+}
+
+// 7. SEND
+async function send() {
+  const input = document.getElementById('msg');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  addMessage('You', text);
+  const reply = await handleTools(text) ?? await askGemini(text);
+  speak(reply);
+}
+
+document.getElementById('send').addEventListener('click', send);
+document.getElementById('msg').addEventListener('keydown', e => {
+  if (e.key === 'Enter') send();
+});
