@@ -182,7 +182,7 @@ async function askGemini(text) {
   }
   try {
     const r = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', {
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
