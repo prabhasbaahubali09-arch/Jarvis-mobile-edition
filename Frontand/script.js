@@ -1,43 +1,69 @@
-const $ = id => document.getElementById(id);
-
-function add(text) {
-  const p = document.createElement("p");
-  p.textContent = text;
-  $("chat").appendChild(p);
-  $("chat").scrollTop = $("chat").scrollHeight;
+function getKey(){
+  let k=localStorage.getItem('gkey');
+  if(!k){
+    k=(prompt('Paste Gemini API key')||'').trim();
+    localStorage.setItem('gkey',k);
+  }
+  return k;
 }
 
-async function send() {
-  const q = $("msg").value.trim();
-  if (!q) return;
-  let key = localStorage.getItem("gkey");
-  if (!key) {
-    key = (prompt("Paste your Gemini API key") || "").trim();
-    if (!key) return;
-    localStorage.setItem("gkey", key);
+async function callGemini(p){
+  const key=getKey();
+  let lastErr=new Error('No model available');
+  for(const m of MODELS){
+    try{
+      const res=await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',
+        {method:'POST',
+         headers:{'Content-Type':'application/json','x-goog-api-key':key},
+         body:JSON.stringify({contents:[{parts:[{text:p}]}]})});
+      const data=await res.json();
+      if(data.error){
+        if(/api key/i.test(data.error.message)) localStorage.removeItem('gkey');
+        throw new Error(data.error.message);
+      }
+      return data.candidates[0].content.parts[0].text;
+    }catch(e){ lastErr=e; }
   }
-  $("msg").value = "";
-  add("You: " + q);
-  try {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: "You are J.A.R.V.I.S. Reply briefly in plain text. Current date and time: " + new Date().toString() }] },
-        contents: [{ role: "user", parts: [{ text: q }] }]
-      })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      if (r.status === 400 || r.status === 403) localStorage.removeItem("gkey");
-      throw new Error(d.error?.message || r.status);
-    }
-    add("Jarvis: " + d.candidates[0].content.parts.map(p => p.text || "").join(""));
-  } catch (e) {
-    add("Error: " + e.message);
+  throw lastErr;
+}
+
+async function askGemini(p){
+  add('J.A.R.V.I.S: Thinking...','ai');
+  const msg=chat.lastChild;
+  try{
+    const reply=await callGemini(p);
+    msg.innerText='J.A.R.V.I.S: '+reply;
+    speak(reply);
+  }catch(e){
+    msg.innerText='J.A.R.V.I.S: ERROR - '+e.message;
   }
 }
 
-$("send").onclick = send;
-$("msg").onkeydown = e => { if (e.key === "Enter") send(); };
+function speak(t){
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);
+  u.lang='en-US';
+  u.rate=1.05;
+  u.pitch=0.85;
+  speechSynthesis.speak(u);
+}
 
+let talkBtn=document.getElementById('micBtn');
+if(!talkBtn){
+  talkBtn=document.createElement('button');
+  talkBtn.innerText='🎤 SPEAK';
+  chat.after(talkBtn);
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  const rec=new SR();
+  rec.lang='en-US'; // Telugu: 'te-IN'
+  rec.onresult=e=>{
+    const t=e.results[0][0].transcript;
+    add('YOU: '+t,'user');
+    askGemini(t);
+  };
+  rec.onend=()=>{talkBtn.innerText='🎤 SPEAK';};
+  talkBtn.onclick=()=>{rec.start();talkBtn.innerText='LISTENING...';};
+}
