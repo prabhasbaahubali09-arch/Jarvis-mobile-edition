@@ -3,7 +3,7 @@ const chat=document.getElementById('chat');
 const input=document.getElementById('msg');
 const sendBtn=document.getElementById('send');
 
-let memory=[];
+let memory=[];<div class="row"><span>MEMORY</span><b id="memoryStatus" class="off"> LOCKED</b></div>
 try{ memory=JSON.parse(localStorage.getItem('jarvis_memory'))||[]; }catch(e){}
 
 function add(text,who){
