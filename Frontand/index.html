@@ -79,7 +79,7 @@
   if (SR) {
     const rec = new SR();
     rec.lang = 'en-IN';
-    rec.onresult = e => { input.value = e.results[0][0].transcript; send(); };
+    rec.onresult = async e => { const spokenText = e.results[e.results.length - 1][0].transcript.trim(); if (!spokenText) return; input.value = spokenText; await send(); };
     add('🎤 MIC', () => rec.start());
   }
 })();
