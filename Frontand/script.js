@@ -28,7 +28,7 @@ function getKey(){
 async function callGemini(parts){
   const key=getKey();
   if(!key) throw new Error('No API key');
-  const history=memory.slice(-12).map(m=>({role:m.role,parts:[{text:m.text}]}));
+  const history=memory.slice(-12).map(m=>({ role:m.role==='model'?'model':'user', parts:[{text:m.text}] }));
   const body=JSON.stringify({
     system_instruction:{parts:[{text:'You are Jarvis. Answer briefly. Current date and time: '+new Date().toString()}]},
     contents:[...history,{role:'user',parts}]
