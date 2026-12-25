@@ -97,3 +97,5 @@ if(SR){
   rec.onend=()=>{mic.innerText='🎤 SPEAK';};
   mic.onclick=()=>{unlockVoice();mic.innerText='LISTENING...';rec.start();};
 }
+const oldCall=callGemini;
+callGemini=p=>oldCall('You are Jarvis. Answer briefly. Current date and time: '+new Date().toString()+'. User says: '+p);
