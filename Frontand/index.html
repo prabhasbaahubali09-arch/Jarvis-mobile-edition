@@ -72,7 +72,6 @@
     b.onclick = onClick;
     input.parentElement.after(b);
     return b;
-  };
 
   add('CLEAR CHAT', () => log.innerHTML = '');
 
@@ -80,7 +79,7 @@
   if (SR) {
     const rec = new SR();
     rec.lang = 'en-IN';
-    rec.onresult = e => input.value = e.results[0][0].transcript;
+    rec.onresult = e => { input.value = e.results[0][0].transcript; send(); };
     add('🎤 MIC', () => rec.start());
   }
 })();
