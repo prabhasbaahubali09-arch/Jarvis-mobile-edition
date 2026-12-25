@@ -1,21 +1,43 @@
-const chat document.getElementById('chat');
+const $ = id => document.getElementById(id);
 
-const input=document.getElementById('msg");
+function add(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  $("chat").appendChild(p);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
 
-document.getElementById('send').onclick=()=>{
+async function send() {
+  const q = $("msg").value.trim();
+  if (!q) return;
+  let key = localStorage.getItem("gkey");
+  if (!key) {
+    key = (prompt("Paste your Gemini API key") || "").trim();
+    if (!key) return;
+    localStorage.setItem("gkey", key);
+  }
+  $("msg").value = "";
+  add("You: " + q);
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: "You are J.A.R.V.I.S. Reply briefly in plain text. Current date and time: " + new Date().toString() }] },
+        contents: [{ role: "user", parts: [{ text: q }] }]
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      if (r.status === 400 || r.status === 403) localStorage.removeItem("gkey");
+      throw new Error(d.error?.message || r.status);
+    }
+    add("Jarvis: " + d.candidates[0].content.parts.map(p => p.text || "").join(""));
+  } catch (e) {
+    add("Error: " + e.message);
+  }
+}
 
-const t=input.value.trim();
+$("send").onclick = send;
+$("msg").onkeydown = e => { if (e.key === "Enter") send(); };
 
-if(!t)return;
-
-}; add("YOU: '+t, 'user'); input.value=''; add('J.A.R.V.I.S: Processing...', 'ai'); setTimeout((){ chat.lastChild.innerText='J.A.R.V.I.S: Systems online. How may I assist you, Boss?'; }, 1000);
-
-function add(text, who) (
-
-const d=document.createElement('div');
-
-d.className='msg who;
-
-d. InnerText=text; chat.appendChild(d);
-
-chat.scrollTop=chat.scrollHeight;
