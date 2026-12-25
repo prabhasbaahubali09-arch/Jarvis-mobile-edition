@@ -7,7 +7,7 @@ let memory=[];
 const memoryStatus = document.getElementById('memoryStatus'); try { localStorage.setItem('memory_test', 'ok'); localStorage.removeItem('memory_test'); memoryStatus.innerText = 'ONLINE'; memoryStatus.className = 'on'; } catch(e) { memoryStatus.innerText = 'LOCKED'; memoryStatus.className = 'off'; }
 try{ memory=JSON.parse(localStorage.getItem('jarvis_memory'))||[]; }catch(e){}
 
-function add(text,who){
+function add(text,who){function speak(text) { const speech = new SpeechSynthesisUtterance(text); speech.lang = 'en-US'; speech.rate = 1; window.speechSynthesis.speak(speech); }
   const d=document.createElement('div');
   d.className=who;
   d.innerText=text;
