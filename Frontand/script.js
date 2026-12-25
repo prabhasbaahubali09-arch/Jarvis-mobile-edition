@@ -1,15 +1,30 @@
+const MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-flash-latest'];
+const chat=document.getElementById('chat');
+const input=document.getElementById('msg');
+const sendBtn=document.getElementById('send');
+
+function add(text,who){
+  const d=document.createElement('div');
+  d.className=who;
+  d.innerText=text;
+  chat.appendChild(d);
+  chat.scrollTop=chat.scrollHeight;
+  return d;
+}
+
 function getKey(){
   let k=localStorage.getItem('gkey');
   if(!k){
     k=(prompt('Paste Gemini API key')||'').trim();
-    localStorage.setItem('gkey',k);
+    if(k) localStorage.setItem('gkey',k);
   }
   return k;
 }
 
 async function callGemini(p){
   const key=getKey();
-  let lastErr=new Error('No model available');
+  if(!key) throw new Error('No API key');
+  let lastErr;
   for(const m of MODELS){
     try{
       const res=await fetch(
@@ -29,8 +44,7 @@ async function callGemini(p){
 }
 
 async function askGemini(p){
-  add('J.A.R.V.I.S: Thinking...','ai');
-  const msg=chat.lastChild;
+  const msg=add('J.A.R.V.I.S: Thinking...','ai');
   try{
     const reply=await callGemini(p);
     msg.innerText='J.A.R.V.I.S: '+reply;
@@ -40,30 +54,46 @@ async function askGemini(p){
   }
 }
 
+function send(){
+  const t=input.value.trim();
+  if(!t) return;
+  input.value='';
+  add('YOU: '+t,'user');
+  unlockVoice();
+  askGemini(t);
+}
+sendBtn.onclick=send;
+input.onkeydown=e=>{ if(e.key==='Enter') send(); };
+
+// speaking
+function unlockVoice(){
+  if(window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+}
+
 function speak(t){
+  if(!window.speechSynthesis) return;
   speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(t);
+  const u=new SpeechSynthesisUtterance(t.replace(/[*#`_]/g,''));
   u.lang='en-US';
-  u.rate=1.05;
+  u.rate=1;
   u.pitch=0.85;
   speechSynthesis.speak(u);
 }
 
-let talkBtn=document.getElementById('micBtn');
-if(!talkBtn){
-  talkBtn=document.createElement('button');
-  talkBtn.innerText='🎤 SPEAK';
-  chat.after(talkBtn);
-}
+// listening
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(SR){
+  const mic=document.createElement('button');
+  mic.innerText='🎤 SPEAK';
+  chat.after(mic);
   const rec=new SR();
-  rec.lang='en-US'; // Telugu: 'te-IN'
+  rec.lang='en-US';
   rec.onresult=e=>{
     const t=e.results[0][0].transcript;
     add('YOU: '+t,'user');
     askGemini(t);
   };
-  rec.onend=()=>{talkBtn.innerText='🎤 SPEAK';};
-  talkBtn.onclick=()=>{rec.start();talkBtn.innerText='LISTENING...';};
+  rec.onerror=e=>add('MIC ERROR - '+e.error,'ai');
+  rec.onend=()=>{mic.innerText='🎤 SPEAK';};
+  mic.onclick=()=>{unlockVoice();mic.innerText='LISTENING...';rec.start();};
 }
