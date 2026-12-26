@@ -23,11 +23,13 @@ async function handleTools(text) {
     }
   }
 
-  const openSite = (url, name) => window.open(url)
-    ? `Opening ${name}, Boss.`
-    : `Please allow pop-ups so I can open ${name}, Boss.`;
+  const openSite = async (url, name) => {
+    if (window.open(url)) return `Opening ${name}, Boss.`;
+    await runTool('open_link', { url, label: 'Open ' + name });
+    return `Tap the button to open ${name}, Boss.`;
+  };
   const clean = text.trim().replace(/^jack[, ]+/i, '').replace(/[.!?]+$/, '');
-  const c = clean.toLowerCase();
+  const c = clean.toLowerCase().replace(/\byou tube\b/g, 'youtube');
   let m;
 
   // Open apps and sites
@@ -291,7 +293,7 @@ async function send() {
   addMessage('You', image ? '📷 ' + text : text);
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
-  const call = !image && !multiStep && text.match(/^(?:call|dial|phone) (.+?)[.!]?$/i);
+  const call = !image && !multiStep && text.match(/^(?:(?:call|dial|phone) |(?=forget number ))(.+?)[.!]?$/i);
   const reply = call ? callContact(call[1])
     : image ? await askGemini(text, image)
     : (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
@@ -407,6 +409,11 @@ async function webSearch(query) {
 // Calling: a number dials directly, a name opens the phone's contact picker.
 // Contacts stay on the phone and are not sent to Gemini.
 function callContact(who) {
+  const forget = who.match(/^forget number (?:of )?(.+)/i);
+  if (forget) {
+    try { localStorage.removeItem('contact:' + forget[1].toLowerCase()); } catch (e) {}
+    return `Forgot the number for ${forget[1]}, Boss.`;
+  }
   const box = document.getElementById('actions');
   const button = document.createElement('a');
   button.style.cssText = 'display:block;margin-bottom:8px;padding:12px;background:#0ff;color:#000;font-weight:bold';
@@ -415,6 +422,16 @@ function callContact(who) {
     button.href = 'tel:' + who.replace(/[\s-]/g, '');
     button.textContent = 'Call ' + who;
     return 'Tap to call, Boss.';
+  }
+  // A contact picked once is remembered, so next time the dialer opens straight away.
+  const store = 'contact:' + who.toLowerCase();
+  let saved = null;
+  try { saved = localStorage.getItem(store); } catch (e) {}
+  if (saved) {
+    button.href = 'tel:' + saved;
+    button.textContent = 'Call ' + who;
+    window.location.href = button.href;
+    return `Opening the dialer for ${who}, Boss.`;
   }
   if (!navigator.contacts?.select) {
     button.remove();
@@ -427,7 +444,9 @@ function callContact(who) {
       const [person] = await navigator.contacts.select(['name', 'tel']);
       const number = person?.tel?.[0];
       if (!number) return;
-      button.href = 'tel:' + number.replace(/[^+\d]/g, '');
+      const digits = number.replace(/[^+\d]/g, '');
+      try { localStorage.setItem(store, digits); } catch (e) {}
+      button.href = 'tel:' + digits;
       button.textContent = `Call ${person.name?.[0] || who}`;
     } catch (e) {
       button.textContent = 'Could not open contacts. Tap to retry.';
