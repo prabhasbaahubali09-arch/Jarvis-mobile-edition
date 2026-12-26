@@ -184,13 +184,17 @@ async function askGemini(text) {
     try { localStorage.setItem('geminiKey', key); } catch (e) {}
   }
   try {
+    const contents = [...chatHistory, { role: 'user', parts: [{ text }] }];
+    // Agent loop: Gemini asks for a tool, we run it, send back the result, repeat.
+    for (let step = 0; step < 6; step++) {
     const r = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are J.A.R.V.I.S. Reply briefly and call the user Boss.' }] },
-          contents: [...chatHistory, { role: 'user', parts: [{ text }] }]
+          contents,
+          tools: [{ functionDeclarations: agentTools }]
         })
       });
     const d = await r.json();
@@ -201,11 +205,25 @@ async function askGemini(text) {
       }
       return 'Gemini error: ' + message;
     }
+    const content = d.candidates?.[0]?.content;
+    const calls = content?.parts?.filter(p => p.functionCall) || [];
+    if (calls.length) {
+      contents.push(content);
+      const parts = [];
+      for (const { functionCall: f } of calls) {
+        const result = await runTool(f.name, f.args || {});
+        parts.push({ functionResponse: { name: f.name, ...(f.id && { id: f.id }), response: { result } } });
+      }
+      contents.push({ role: 'user', parts });
+      continue;
+    }
     const answer = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
     if (!answer) return 'No answer, Boss.';
     chatHistory.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: answer }] });
     chatHistory.splice(0, chatHistory.length - 10);
     return answer;
+    }
+    return 'That task took too many steps, Boss.';
   } catch (e) {
     return 'I cannot reach Gemini, Boss.';
   }
@@ -218,7 +236,9 @@ async function send() {
   if (!text) return;
   input.value = '';
   addMessage('You', text);
-  const reply = await handleTools(text) ?? await askGemini(text);
+  // Single commands run directly. Multi-step ones (and anything else) go to the agent.
+  const multiStep = /,|\b(and|then)\b/i.test(text);
+  const reply = (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
   speak(reply);
 }
 
@@ -265,3 +285,47 @@ try {
   localStorage.getItem('notes');
   setStatus('memoryStatus', true);
 } catch (e) {}
+
+// 9. AGENT MODE
+const declare = (name, description, params = []) => ({
+  name, description,
+  ...(params.length && { parameters: {
+    type: 'OBJECT',
+    properties: Object.fromEntries(params.map(p => [p, { type: 'STRING' }])),
+    required: params
+  } })
+});
+const agentTools = [
+  declare('get_time', 'Current date and time on this phone'),
+  declare('get_weather', 'Current temperature at the user location'),
+  declare('save_note', 'Save a note', ['note']),
+  declare('read_notes', 'Read all saved notes'),
+  declare('set_timer', 'Set a timer. duration is like "5 minutes"', ['duration']),
+  declare('open_link', 'Show a button the user taps to open an https or tel link (websites, Google or YouTube search, maps, phone call)', ['url', 'label'])
+];
+
+async function runTool(name, args) {
+  if (name === 'get_time') return new Date().toString();
+  if (name === 'get_weather') return handleTools('weather');
+  if (name === 'save_note') return handleTools('note ' + String(args.note).replace(/\s+/g, ' '));
+  if (name === 'read_notes') return handleTools('read notes');
+  if (name === 'set_timer') return handleTools('timer ' + args.duration);
+  if (name === 'open_link') {
+    // Phones block pop-ups that open without a tap, so show a button instead.
+    if (!/^(https:|tel:)/i.test(args.url)) return 'Blocked: only https and tel links are allowed';
+    const a = document.createElement('a');
+    a.href = args.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    const site = args.url.startsWith('tel:') ? args.url.slice(4) : new URL(args.url).hostname;
+    a.textContent = `${args.label} (${site})`;
+    a.style.cssText = 'display:block;margin-bottom:8px;padding:12px;background:#0ff;color:#000;font-weight:bold';
+    document.getElementById('actions').appendChild(a);
+    return 'Button shown. The user must tap it to open.';
+  }
+  return 'Unknown tool';
+}
+
+document.getElementById('clear').addEventListener('click', () => {
+  document.getElementById('actions').textContent = '';
+});
