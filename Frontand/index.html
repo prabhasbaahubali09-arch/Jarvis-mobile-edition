@@ -38,7 +38,7 @@
 
 <div class="row"><span>NETWORK</span><b class="on"> ONLINE</b></div>
 
-<div class="row"><span>VOICE</span><b class="off"> LOCKED</b></div>
+<div class="row"><span>VOICE</span><b id="voiceStatus" class="off"> LOCKED</b></div>
 
 
 <div class="row"><span>MEMORY</span><b id="memoryStatus" class="off"> LOCKED</b></div>
@@ -55,34 +55,13 @@
 
 </div>
 
-<script src="script.js?v="></script>
+<div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
+<button type="button" id="mic">🎤 MIC</button>
+<button type="button" id="clear">CLEAR CHAT</button>
+</div>
+
+<script src="script.js?v=2"></script>
 
 </body>
-  <script>
-(() => {
-  const input = document.querySelector('input');
-  const log = input.previousElementSibling
-    || input.parentElement.previousElementSibling;
-
-  const add = (text, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = text;
-    b.style.cssText = 'margin:8px;padding:12px 18px;background:#0ff;border:0;font-weight:bold';
-    b.onclick = onClick;
-    input.parentElement.after(b);
-    return b;
-
-  add('CLEAR CHAT', () => log.innerHTML = '');
-
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR) {
-    const rec = new SR();
-    rec.lang = 'en-IN';
-    rec.onresult = async e => { const spokenText = e.results[e.results.length - 1][0].transcript.trim(); if (!spokenText) return; input.value = spokenText; await send(); };
-    add('🎤 MIC', () => rec.start());
-  }
-})();
-  </script>
 
 </html>
