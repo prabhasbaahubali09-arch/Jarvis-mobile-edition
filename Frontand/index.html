@@ -1,69 +1,44 @@
 <!DOCTYPE html>
-
-<html>
-
+<html lang="en">
 <head>
-
 <meta charset="UTF-8">
-
 <meta name="viewport" content="width=device-width, initial-scale=1">
-
-<title>J.A.R.V.I.S</title>
-
-<link rel="stylesheet" href="style.css">
-
+<meta name="theme-color" content="#0d0e16">
+<title>JACK</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
-
 <body>
+<header>
+  <b>JACK</b>
+  <button type="button" id="clear" aria-label="Clear chat">🗑</button>
+</header>
 
-<header><h1>J.A.R.V.I.S</h1><p>MOBILE EDITION</p></header>
+<main id="scroll">
+  <section id="welcome">
+    <p class="tag">● YOUR PERSONAL AI</p>
+    <h1>How can I help today?</h1>
+    <p class="sub">Your assistant for ideas, answers and everyday tasks.</p>
+    <button class="card" data-ask="morning briefing"><i>✦</i><span><b>Morning briefing</b><small>Weather, Bitcoin, AI news</small></span></button>
+    <button class="card" data-ask="weather"><i>☀</i><span><b>Check the weather</b><small>Get a local forecast</small></span></button>
+    <button class="card" data-ask="bitcoin price"><i>◇</i><span><b>Market snapshot</b><small>Check Bitcoin today</small></span></button>
+    <button class="card" data-ask="Help me explore a new idea"><i>✎</i><span><b>Explore an idea</b><small>Think it through with Jack</small></span></button>
+  </section>
+  <div id="chat"></div>
+  <div id="actions"></div>
+</main>
 
-<div class="core">
+<footer>
+  <div class="bar">
+    <label class="icon" aria-label="Camera">📷<input type="file" id="camera" accept="image/*" capture="environment" hidden></label>
+    <input id="msg" placeholder="Message JACK...">
+    <button type="button" class="icon" id="mic" aria-label="Mic">🎤</button>
+    <button type="button" id="send" aria-label="Send">↑</button>
+  </div>
+  <p>JACK can make mistakes</p>
+</footer>
 
-<div class="ring r1"></div>
-
-<div class="ring r2"></div>
-
-<div class="center"></div>
-
-</div>
-
-<p class="core-text">CORE ACTIVE</p>
-
-<div class="status">
-
-<h2>SYSTEM STATUS</h2>
-
-<div class="row"><span>AI CORE</span><b class="on"> ONLINE</b></div>
-
-<div class="row"><span>NETWORK</span><b class="on"> ONLINE</b></div>
-
-<div class="row"><span>VOICE</span><b id="voiceStatus" class="off"> LOCKED</b></div>
-
-
-<div class="row"><span>MEMORY</span><b id="memoryStatus" class="off"> LOCKED</b></div>
-
-</div>
-
-<div class="chat" id="chat"></div>
-
-<div id="actions"></div>
-
-<div class="input-area">
-
-<input id="msg" placeholder="Ask J.A.R.V.I.S...">
-
-<button id="send">SEND</button>
-
-</div>
-
-<div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
-<button type="button" id="mic">🎤 MIC</button>
-<button type="button" id="clear">CLEAR CHAT</button>
-</div>
-
-<script src="script.js?v=4"></script>
-
+<script src="script.js?v=6"></script>
 </body>
-
 </html>
