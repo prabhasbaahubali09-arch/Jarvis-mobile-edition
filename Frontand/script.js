@@ -214,6 +214,7 @@ function addMessage(who, message) {
 const chatHistory = []; // recent turns, cleared on reload or CLEAR CHAT
 // The key is typed in once and kept in this browser. Never write it in this file: the repo is public.
 async function askGemini(text, image) {
+  if (!navigator.onLine) return 'I am offline, Boss. That needs the internet.';
   let key = null;
   try { key = localStorage.getItem('geminiKey'); } catch (e) {}
   if (!key) {
@@ -530,3 +531,6 @@ async function getNews() {
     return 'Could not fetch AI news.';
   }
 }
+
+// 11. OFFLINE
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
