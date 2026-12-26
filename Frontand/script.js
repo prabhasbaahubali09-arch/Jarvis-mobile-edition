@@ -71,6 +71,18 @@ async function handleTools(text) {
     }
   }
 
+  // Name (saved in this browser, so it survives a reload)
+  m = clean.match(/^(?:remember (?:that )?)?my name is ([^,.!?]{1,40})$/i);
+  if (m) {
+    try { localStorage.setItem('userName', m[1].trim()); }
+    catch (e) { return 'I could not save your name, Boss.'; }
+    return `Nice to meet you, ${m[1].trim()}. I will remember that.`;
+  }
+  if (/^(what('s| is) my name|do you (know|remember) my name|who am i)$/.test(c)) {
+    const name = getName();
+    return name ? `Your name is ${name}.` : 'You have not told me yet. Say "my name is" and your name.';
+  }
+
   // Notes
   m = clean.match(/^(?:take a note|note|remember)[:,]? (.+)/i);
   if (m) {
@@ -165,6 +177,10 @@ async function handleTools(text) {
   return null; // No tool matched: fall through to Gemini
 }
 
+function getName() {
+  try { return localStorage.getItem('userName'); } catch (e) { return null; }
+}
+
 // 4. VOICE
 function speak(message) {
   addMessage('JACK', message);
@@ -212,7 +228,8 @@ async function askGemini(text, image) {
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss.' }] },
+          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss.' +
+            (getName() ? ` The user's name is ${getName()}.` : '') }] },
           contents,
           tools: [{ functionDeclarations: agentTools }]
         })
