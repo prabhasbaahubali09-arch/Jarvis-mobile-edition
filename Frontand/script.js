@@ -3,6 +3,12 @@
 async function handleTools(text) {
   const t = text.toLowerCase();
 
+  if (/^bitcoin( price)?( today)?$/.test(t)) return getBitcoin();
+  if (t === 'morning briefing') {
+    const [weather, bitcoin, news] = await Promise.all([handleTools('weather'), getBitcoin(), getNews()]);
+    return `Good morning, Boss!\n\n${weather}\n${bitcoin}\n\nAI news:\n${news}`;
+  }
+
   // Translate (checked first, so "translate what time is it" isn't read as a time request)
   if (/^\s*translate\b/.test(t)) {
     const q = text.replace(/^\s*translate\s*(this\b)?\s*/i, '').trim() || 'hello';
@@ -20,7 +26,7 @@ async function handleTools(text) {
   const openSite = (url, name) => window.open(url)
     ? `Opening ${name}, Boss.`
     : `Please allow pop-ups so I can open ${name}, Boss.`;
-  const clean = text.trim().replace(/^jarvis[, ]+/i, '').replace(/[.!?]+$/, '');
+  const clean = text.trim().replace(/^jack[, ]+/i, '').replace(/[.!?]+$/, '');
   const c = clean.toLowerCase();
   let m;
 
@@ -132,20 +138,22 @@ async function handleTools(text) {
 
   // Weather
   if (t.includes('weather') || t.includes('వాతావరణం')) {
-    if (!navigator.geolocation) return 'Location is not supported here, Boss.';
-    return new Promise(resolve => {
-      navigator.geolocation.getCurrentPosition(async p => {
-        try {
-          const r = await fetch('https://api.open-meteo.com/v1/forecast' +
-            `?latitude=${p.coords.latitude}&longitude=${p.coords.longitude}&current_weather=true`);
-          const d = await r.json();
-          resolve(`It is ${d.current_weather.temperature} degrees Celsius now, Boss.`);
-        } catch (e) {
-          resolve('Weather service error, Boss.');
-        }
-      }, () => resolve('I need location permission for weather, Boss.'),
-      { timeout: 10000 });
-    });
+    const forecast = async (lat, lon, place) => {
+      try {
+        const r = await fetch('https://api.open-meteo.com/v1/forecast' +
+          `?latitude=${lat}&longitude=${lon}&current_weather=true`);
+        const d = await r.json();
+        return `It is ${d.current_weather.temperature} degrees Celsius ${place}, Boss.`;
+      } catch (e) {
+        return 'Weather service error, Boss.';
+      }
+    };
+    const hyderabad = () => forecast(17.3858, 78.4867, 'in Hyderabad');
+    if (!navigator.geolocation) return hyderabad();
+    return new Promise(resolve => navigator.geolocation.getCurrentPosition(
+      p => resolve(forecast(p.coords.latitude, p.coords.longitude, 'now')),
+      () => resolve(hyderabad()),
+      { timeout: 10000 }));
   }
 
   // Time
@@ -159,7 +167,7 @@ async function handleTools(text) {
 
 // 4. VOICE
 function speak(message) {
-  addMessage('J.A.R.V.I.S', message);
+  addMessage('JACK', message);
   if ('speechSynthesis' in window) {
     speechSynthesis.speak(new SpeechSynthesisUtterance(message));
   }
@@ -168,14 +176,19 @@ function speak(message) {
 // 5. CHAT
 function addMessage(who, message) {
   const chat = document.getElementById('chat');
-  chat.textContent += `${who}: ${message}\n`;
-  chat.scrollTop = chat.scrollHeight;
+  const bubble = document.createElement('div');
+  bubble.className = who === 'You' ? 'msg you' : 'msg';
+  bubble.textContent = message;
+  chat.appendChild(bubble);
+  document.getElementById('welcome').hidden = true;
+  const scroll = document.getElementById('scroll');
+  scroll.scrollTop = scroll.scrollHeight;
 }
 
 // 6. GEMINI BRAIN
 const chatHistory = []; // recent turns, cleared on reload or CLEAR CHAT
 // The key is typed in once and kept in this browser. Never write it in this file: the repo is public.
-async function askGemini(text) {
+async function askGemini(text, image) {
   let key = null;
   try { key = localStorage.getItem('geminiKey'); } catch (e) {}
   if (!key) {
@@ -184,7 +197,7 @@ async function askGemini(text) {
     try { localStorage.setItem('geminiKey', key); } catch (e) {}
   }
   try {
-    const contents = [...chatHistory, { role: 'user', parts: [{ text }] }];
+    const contents = [...chatHistory, { role: 'user', parts: [{ text }, ...(image ? [{ inlineData: image }] : [])] }];
     // Agent loop: Gemini asks for a tool, we run it, send back the result, repeat.
     for (let step = 0; step < 6; step++) {
     const r = await fetch(
@@ -192,7 +205,7 @@ async function askGemini(text) {
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: 'You are J.A.R.V.I.S. Reply briefly and call the user Boss.' }] },
+          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss.' }] },
           contents,
           tools: [{ functionDeclarations: agentTools }]
         })
@@ -232,13 +245,17 @@ async function askGemini(text) {
 // 7. SEND
 async function send() {
   const input = document.getElementById('msg');
-  const text = input.value.trim();
+  const image = pendingImage;
+  const text = input.value.trim() || (image ? 'What is in this photo?' : '');
   if (!text) return;
+  pendingImage = null;
+  input.placeholder = 'Message JACK...';
   input.value = '';
-  addMessage('You', text);
+  addMessage('You', image ? '📷 ' + text : text);
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
-  const reply = (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
+  const reply = image ? await askGemini(text, image)
+    : (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
   speak(reply);
 }
 
@@ -256,18 +273,12 @@ document.getElementById('clear').addEventListener('click', () => {
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const micButton = document.getElementById('mic');
 
-function setStatus(id, ok) {
-  const el = document.getElementById(id);
-  el.textContent = ok ? ' ONLINE' : ' LOCKED';
-  el.className = ok ? 'on' : 'off';
-}
-
 if (Recognition) {
   const rec = new Recognition();
   rec.lang = 'en-IN';
-  rec.onstart = () => { micButton.textContent = 'LISTENING...'; };
-  rec.onend = () => { micButton.textContent = '🎤 MIC'; };
-  rec.onerror = e => addMessage('J.A.R.V.I.S', 'Mic error: ' + e.error);
+  rec.onstart = () => { micButton.classList.add('on'); };
+  rec.onend = () => { micButton.classList.remove('on'); };
+  rec.onerror = e => addMessage('JACK', 'Mic error: ' + e.error);
   rec.onresult = e => {
     document.getElementById('msg').value = e.results[0][0].transcript;
     send();
@@ -275,16 +286,11 @@ if (Recognition) {
   micButton.addEventListener('click', () => {
     try { rec.start(); } catch (e) {} // already listening
   });
-  setStatus('voiceStatus', true);
 } else {
   micButton.addEventListener('click', () =>
-    addMessage('J.A.R.V.I.S', 'This browser has no mic support. Please use Chrome, Boss.'));
+    addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
 }
 
-try {
-  localStorage.getItem('notes');
-  setStatus('memoryStatus', true);
-} catch (e) {}
 
 // 9. AGENT MODE
 const declare = (name, description, params = []) => ({
@@ -329,3 +335,52 @@ async function runTool(name, args) {
 document.getElementById('clear').addEventListener('click', () => {
   document.getElementById('actions').textContent = '';
 });
+
+// 10. CARDS, CAMERA, BITCOIN, NEWS
+document.querySelectorAll('.card').forEach(card => card.addEventListener('click', () => {
+  document.getElementById('msg').value = card.dataset.ask;
+  send();
+}));
+document.getElementById('clear').addEventListener('click', () => {
+  document.getElementById('welcome').hidden = false;
+});
+
+var pendingImage = null;
+document.getElementById('camera').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    // Shrink the photo so it uploads quickly.
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width * scale;
+    canvas.height = bitmap.height * scale;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    pendingImage = { mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.8).split(',')[1] };
+    document.getElementById('msg').placeholder = 'Photo ready. Ask, then send';
+  } catch (err) {
+    addMessage('JACK', 'I could not read that photo, Boss.');
+  }
+});
+
+async function getBitcoin() {
+  try {
+    const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=inr,usd');
+    const { bitcoin } = await r.json();
+    return `Bitcoin: ₹${bitcoin.inr.toLocaleString('en-IN')} ($${bitcoin.usd.toLocaleString('en-US')})`;
+  } catch (e) {
+    return 'Bitcoin price is not available now.';
+  }
+}
+
+async function getNews() {
+  try {
+    const r = await fetch('https://hn.algolia.com/api/v1/search?query=AI&tags=front_page&hitsPerPage=3');
+    const { hits } = await r.json();
+    return hits.map((h, i) => `${i + 1}. ${h.title}`).join('\n') || 'No major AI news now.';
+  } catch (e) {
+    return 'Could not fetch AI news.';
+  }
+}
