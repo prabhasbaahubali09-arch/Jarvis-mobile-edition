@@ -291,7 +291,9 @@ async function send() {
   addMessage('You', image ? '📷 ' + text : text);
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
-  const reply = image ? await askGemini(text, image)
+  const call = !image && !multiStep && text.match(/^(?:call|dial|phone) (.+?)[.!]?$/i);
+  const reply = call ? callContact(call[1])
+    : image ? await askGemini(text, image)
     : (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
   speak(reply);
 }
@@ -369,6 +371,12 @@ if (Recognition) {
   micButton.addEventListener('click', () =>
     addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
 }
+// If search fails, always show the Google button ourselves.
+async function searchFailed(query, reason) {
+  await runTool('open_link', { url: 'https://www.google.com/search?q=' + encodeURIComponent(query), label: 'Search Google' });
+  return `Search failed: ${reason}. A Google search button is already shown, so do not add another.`;
+}
+
 // Google Search needs its own Gemini request, separate from the phone tools.
 async function webSearch(query) {
   try {
@@ -382,11 +390,43 @@ async function webSearch(query) {
         })
       });
     const d = await r.json();
-    if (!r.ok) return 'Search failed: ' + (d.error?.message || 'HTTP ' + r.status);
+    if (!r.ok) return searchFailed(query, d.error?.message || 'HTTP ' + r.status);
     return d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'Search found nothing.';
   } catch (e) {
-    return 'Search failed: no connection.';
+    return searchFailed(query, 'no connection');
   }
+}
+
+// Calling: a number dials directly, a name opens the phone's contact picker.
+// Contacts stay on the phone and are not sent to Gemini.
+function callContact(who) {
+  const box = document.getElementById('actions');
+  const button = document.createElement('a');
+  button.style.cssText = 'display:block;margin-bottom:8px;padding:12px;background:#0ff;color:#000;font-weight:bold';
+  box.appendChild(button);
+  if (/^\+?[\d\s-]{3,}$/.test(who)) {
+    button.href = 'tel:' + who.replace(/[\s-]/g, '');
+    button.textContent = 'Call ' + who;
+    return 'Tap to call, Boss.';
+  }
+  if (!navigator.contacts?.select) {
+    button.remove();
+    return 'This browser cannot open contacts, Boss. Say call and the number.';
+  }
+  button.textContent = `Choose ${who} from contacts`;
+  button.addEventListener('click', async () => {
+    if (button.href) return; // second tap dials
+    try {
+      const [person] = await navigator.contacts.select(['name', 'tel']);
+      const number = person?.tel?.[0];
+      if (!number) return;
+      button.href = 'tel:' + number.replace(/[^+\d]/g, '');
+      button.textContent = `Call ${person.name?.[0] || who}`;
+    } catch (e) {
+      button.textContent = 'Could not open contacts. Tap to retry.';
+    }
+  });
+  return `Tap the button and pick ${who}, Boss.`;
 }
 
 async function runTool(name, args) {
@@ -398,7 +438,7 @@ async function runTool(name, args) {
   if (name === 'set_timer') return handleTools('timer ' + args.duration);
   if (name === 'open_link') {
     // Phones block pop-ups that open without a tap, so show a button instead.
-    if (!/^(https:|tel:)/i.test(args.url)) return 'Blocked: only https and tel links are allowed';
+    if (!/^(https:|tel:\+?[\d\s-]+$)/i.test(args.url)) return 'Blocked: only https links and tel links with a real number are allowed';
     const a = document.createElement('a');
     a.href = args.url;
     a.target = '_blank';
