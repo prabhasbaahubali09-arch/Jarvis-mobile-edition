@@ -107,8 +107,9 @@ async function handleTools(text) {
   }
 
   // YouTube play
-  if (/\b(play|youtube)\b/.test(t)) {
-    const q = text.replace(/\b(play|search|(on |in )?youtube)\b/gi, '')
+  if (/^(play|youtube|search (on |in )?youtube)\b/.test(c) || /\b(on|in) youtube$/.test(c)) {
+    const q = clean.replace(/^(play|youtube|search (on |in )?youtube( for)?)\b/i, '')
+      .replace(/\b(on|in) youtube$/i, '')
       .replace(/\s+/g, ' ').trim();
     if (q) {
       const win = window.open('https://www.youtube.com/results?search_query=' +
@@ -148,7 +149,8 @@ async function handleTools(text) {
   }
 
   // Time
-  if (/\btime\b/.test(t) || t.includes('సమయం')) {
+  if (/^((what('s| is)|tell me)( the)? time( is it)?|what time is it|(the )?time)( now)?( please)?$/.test(c)
+      || t.includes('సమయం')) {
     return 'The time is ' + new Date().toLocaleTimeString() + ', Boss.';
   }
 
@@ -171,6 +173,7 @@ function addMessage(who, message) {
 }
 
 // 6. GEMINI BRAIN
+const chatHistory = []; // recent turns, cleared on reload or CLEAR CHAT
 // The key is typed in once and kept in this browser. Never write it in this file: the repo is public.
 async function askGemini(text) {
   let key = null;
@@ -187,7 +190,7 @@ async function askGemini(text) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are J.A.R.V.I.S. Reply briefly and call the user Boss.' }] },
-          contents: [{ role: 'user', parts: [{ text }] }]
+          contents: [...chatHistory, { role: 'user', parts: [{ text }] }]
         })
       });
     const d = await r.json();
@@ -198,7 +201,11 @@ async function askGemini(text) {
       }
       return 'Gemini error: ' + message;
     }
-    return d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'No answer, Boss.';
+    const answer = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+    if (!answer) return 'No answer, Boss.';
+    chatHistory.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: answer }] });
+    chatHistory.splice(0, chatHistory.length - 10);
+    return answer;
   } catch (e) {
     return 'I cannot reach Gemini, Boss.';
   }
@@ -219,3 +226,42 @@ document.getElementById('send').addEventListener('click', send);
 document.getElementById('msg').addEventListener('keydown', e => {
   if (e.key === 'Enter') send();
 });
+
+document.getElementById('clear').addEventListener('click', () => {
+  document.getElementById('chat').textContent = '';
+  chatHistory.length = 0;
+});
+
+// 8. MIC: listen, then send without pressing SEND
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const micButton = document.getElementById('mic');
+
+function setStatus(id, ok) {
+  const el = document.getElementById(id);
+  el.textContent = ok ? ' ONLINE' : ' LOCKED';
+  el.className = ok ? 'on' : 'off';
+}
+
+if (Recognition) {
+  const rec = new Recognition();
+  rec.lang = 'en-IN';
+  rec.onstart = () => { micButton.textContent = 'LISTENING...'; };
+  rec.onend = () => { micButton.textContent = '🎤 MIC'; };
+  rec.onerror = e => addMessage('J.A.R.V.I.S', 'Mic error: ' + e.error);
+  rec.onresult = e => {
+    document.getElementById('msg').value = e.results[0][0].transcript;
+    send();
+  };
+  micButton.addEventListener('click', () => {
+    try { rec.start(); } catch (e) {} // already listening
+  });
+  setStatus('voiceStatus', true);
+} else {
+  micButton.addEventListener('click', () =>
+    addMessage('J.A.R.V.I.S', 'This browser has no mic support. Please use Chrome, Boss.'));
+}
+
+try {
+  localStorage.getItem('notes');
+  setStatus('memoryStatus', true);
+} catch (e) {}
