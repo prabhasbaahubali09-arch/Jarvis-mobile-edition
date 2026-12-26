@@ -222,18 +222,30 @@ async function askGemini(text, image) {
   try {
     const contents = [...chatHistory, { role: 'user', parts: [{ text }, ...(image ? [{ inlineData: image }] : [])] }];
     // Agent loop: Gemini asks for a tool, we run it, send back the result, repeat.
+    let model = 'gemini-flash-lite-latest';
     for (let step = 0; step < 6; step++) {
-    const r = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',
+    const request = () => fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss.' +
+          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss. ' +
+            'You cannot read web pages or live search results. If asked for current news or dates, say you cannot check them, and offer a search button.' +
             (getName() ? ` The user's name is ${getName()}.` : '') }] },
           contents,
           tools: [{ functionDeclarations: agentTools }]
         })
       });
+    let r = await request();
+    // Busy (503): wait and retry, then try the other Flash model before any tool has run.
+    if (r.status === 503) {
+      await new Promise(done => setTimeout(done, 2000));
+      r = await request();
+      if (r.status === 503 && step === 0) {
+        model = 'gemini-flash-latest';
+        r = await request();
+      }
+    }
     const d = await r.json();
     if (!r.ok) {
       const message = d.error?.message || 'HTTP ' + r.status;
@@ -275,6 +287,7 @@ async function send() {
   pendingImage = null;
   input.placeholder = 'Message JACK...';
   input.value = '';
+  document.getElementById('actions').textContent = ''; // drop old buttons
   addMessage('You', image ? '📷 ' + text : text);
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
