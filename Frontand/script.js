@@ -276,28 +276,6 @@ document.getElementById('clear').addEventListener('click', () => {
   chatHistory.length = 0;
 });
 
-// 8. MIC: listen, then send without pressing SEND
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const micButton = document.getElementById('mic');
-
-if (Recognition) {
-  const rec = new Recognition();
-  rec.lang = 'en-IN';
-  rec.onstart = () => { micButton.classList.add('on'); };
-  rec.onend = () => { micButton.classList.remove('on'); };
-  rec.onerror = e => addMessage('JACK', 'Mic error: ' + e.error);
-  rec.onresult = e => {
-    document.getElementById('msg').value = e.results[0][0].transcript;
-    send();
-  };
-  micButton.addEventListener('click', () => {
-    try { rec.start(); } catch (e) {} // already listening
-  });
-} else {
-  micButton.addEventListener('click', () =>
-    addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
-}
-
 
 // 9. AGENT MODE
 const declare = (name, description, params = []) => ({
@@ -316,7 +294,50 @@ const agentTools = [
   declare('set_timer', 'Set a timer. duration is like "5 minutes"', ['duration']),
   declare('open_link', 'Show a button the user taps to open an https or tel link (websites, Google or YouTube search, maps, phone call)', ['url', 'label'])
 ];
+// 8. MIC + WAKE WORD: tap mic once, then say "Hey Jack ..."
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const micButton = document.getElementById('mic');
 
+if (Recognition) {
+  const rec = new Recognition();
+  rec.lang = 'en-IN';
+  let on = false, awakeUntil = 0;
+  const listen = () => { try { rec.start(); } catch (e) {} };
+
+  rec.onresult = e => {
+    if (window.speechSynthesis?.speaking) return; // don't hear itself
+    const said = e.results[0][0].transcript.trim();
+    const wake = said.match(/\b(?:hey|hi|ok|okay) jack\b[,.]?\s*(.*)/i);
+    if (!wake && Date.now() > awakeUntil) return;
+    const command = wake ? wake[1] : said;
+    if (!command) {
+      awakeUntil = Date.now() + 8000;
+      speak('Yes, Boss?');
+      return;
+    }
+    awakeUntil = 0;
+    document.getElementById('msg').value = command;
+    send();
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      on = false;
+      addMessage('JACK', 'Please allow the mic, Boss.');
+    }
+  };
+  rec.onend = () => {
+    if (on) setTimeout(listen, 300);
+    else micButton.classList.remove('on');
+  };
+  micButton.addEventListener('click', () => {
+    on = !on;
+    micButton.classList.toggle('on', on);
+    if (on) listen(); else rec.stop();
+  });
+} else {
+  micButton.addEventListener('click', () =>
+    addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
+}
 async function runTool(name, args) {
   if (name === 'get_time') return new Date().toString();
   if (name === 'get_weather') return handleTools('weather');
