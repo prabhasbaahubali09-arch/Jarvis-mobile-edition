@@ -62,7 +62,7 @@ async function handleTools(text) {
   }
 
   // Calculator (only digits and operators get through)
-  m = c.match(/^(?:calculate|what is|what's) ([\d\s+\-*/().]+)$/);
+  m = c.match(/^(?:(?:calculate|what is|what's) )?([\d\s+\-*/().]+)$/);
   if (m && /\d\s*[+\-*/]/.test(m[1])) {
     try {
       const result = Function('"use strict"; return (' + m[1] + ')')();

@@ -1,6 +1,6 @@
 // Offline support: use the network when it works, the saved copy when it does not.
-const CACHE = 'jack-v1';
-const FILES = ['./', 'index.html', 'style.css?v=8', 'script.js?v=17', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'jack-v2';
+const FILES = ['./', 'index.html', 'style.css?v=8', 'script.js?v=18', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
