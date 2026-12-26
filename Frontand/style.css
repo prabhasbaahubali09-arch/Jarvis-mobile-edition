@@ -1,21 +1,24 @@
 *{box-sizing:border-box}
-body{margin:0 auto;max-width:480px;padding:16px;background:#000;color:#0ff;font-family:sans-serif;text-align:center}
-h1{margin:0;font-size:2rem;letter-spacing:.15em;text-shadow:0 0 14px #0ff}
-header p{margin:0;color:#0a6c70;font-size:.7rem;letter-spacing:.4em}
-.core{position:relative;width:150px;height:150px;margin:18px auto}
-.ring,.center{position:absolute;border-radius:50%;box-shadow:0 0 14px #0ff}
-.ring{border:3px solid #0ff}
-.r1{inset:0;border-left-color:transparent;animation:spin 6s linear infinite}
-.r2{inset:18px;border-right-color:transparent;animation:spin 4s linear infinite reverse}
-.center{inset:46px;background:#0ff}
-@keyframes spin{to{transform:rotate(360deg)}}
-.core-text{letter-spacing:.3em;font-size:.75rem;color:#0aa}
-.status,.chat{border:1px solid #0a5c60;padding:10px;margin-bottom:12px;text-align:left}
-h2{margin:0 0 6px;font-size:.9rem;letter-spacing:.15em}
-.row{display:flex;justify-content:space-between;font-size:.8rem;line-height:1.7}
-.on{color:#0f6}.off{color:#f33}
-.chat{height:150px;overflow-y:auto;white-space:pre-wrap}
-.input-area{display:flex;gap:8px}
-input{flex:1;min-width:0;padding:12px;font-size:16px;background:#001414;color:#0ff;border:1px solid #0ff}
-button{padding:12px 18px;background:#0ff;border:0;font-weight:bold}
-
+body{margin:0 auto;max-width:480px;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#0d0e16;color:#eef;font-family:system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #222436;letter-spacing:.08em}
+main{flex:1;overflow-y:auto;padding:16px}
+#welcome{text-align:center;padding-top:6vh}
+.tag{color:#a594ff;font-size:.7rem;letter-spacing:.2em;font-weight:bold}
+h1{font-size:1.6rem;margin:8px 0}
+.sub{color:#9a9cb0;margin:0 0 22px}
+.card{display:flex;gap:12px;align-items:center;width:100%;margin-bottom:10px;padding:12px;text-align:left;background:#151724;border:1px solid #25283b;border-radius:14px}
+.card i{font-style:normal;width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:#242142;color:#a594ff}
+.card b,.card small{display:block}
+.card small{color:#8a8ca0}
+.msg{width:fit-content;max-width:85%;margin:0 0 10px;padding:10px 14px;border-radius:16px;background:#191b2a;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.you{margin-left:auto;background:#4b3fa8}
+#actions a{display:block;margin-bottom:8px;padding:12px;border-radius:12px;background:#a594ff;color:#111;font-weight:bold;text-decoration:none}
+footer{padding:8px 12px}
+footer p{margin:6px 0 0;text-align:center;font-size:.65rem;color:#6d7085}
+.bar{display:flex;align-items:center;gap:4px;padding:6px;background:#151724;border:1px solid #2b2e44;border-radius:18px}
+.icon{padding:8px;cursor:pointer;border-radius:10px}
+.icon.on{background:#a594ff}
+#msg{flex:1;min-width:0;font-size:16px;background:none;border:0;outline:0;padding:8px}
+#send{width:40px;height:40px;border-radius:12px;background:#a594ff;color:#111;font-weight:bold}
