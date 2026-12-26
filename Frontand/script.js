@@ -169,7 +169,14 @@ async function handleTools(text) {
 function speak(message) {
   addMessage('JACK', message);
   if ('speechSynthesis' in window) {
-    speechSynthesis.speak(new SpeechSynthesisUtterance(message));
+    const u = new SpeechSynthesisUtterance(message);
+    u.lang = 'en-IN';
+    // Use a male voice if the phone lists one; the lower pitch helps when it does not.
+    const male = speechSynthesis.getVoices().find(v =>
+      /^en/i.test(v.lang) && /\bmale\b|david|daniel|ravi|rishi|prabhat/i.test(v.name));
+    if (male) u.voice = male;
+    u.pitch = male ? 1 : 0.6;
+    speechSynthesis.speak(u);
   }
 }
 
