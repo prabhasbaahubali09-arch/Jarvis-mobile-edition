@@ -319,7 +319,7 @@ const declare = (name, description, params = []) => ({
   } })
 });
 const agentTools = [
-  declare('web_search', 'Search Google for live or current information', ['query']),
+  declare('web_search', 'Search the web for live or current information', ['query']),
   declare('get_time', 'Current date and time on this phone'),
   declare('get_weather', 'Current temperature at the user location'),
   declare('save_note', 'Save a note', ['note']),
@@ -377,21 +377,28 @@ async function searchFailed(query, reason) {
   return `Search failed: ${reason}. A Google search button is already shown, so do not add another.`;
 }
 
-// Google Search needs its own Gemini request, separate from the phone tools.
+// Web search uses Tavily. The key is typed in once and kept in this browser, never in this file.
 async function webSearch(query) {
+  let key = null;
+  try { key = localStorage.getItem('tavilyKey'); } catch (e) {}
+  if (!key) {
+    key = (prompt('Paste your Tavily API key (free at tavily.com)') || '').trim();
+    if (!key) return searchFailed(query, 'no Tavily key');
+    try { localStorage.setItem('tavilyKey', key); } catch (e) {}
+  }
   try {
-    const r = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',
-      { method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': localStorage.getItem('geminiKey') },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: `Today is ${new Date().toDateString()}. Search and answer briefly with the latest information: ${query}` }] }],
-          tools: [{ google_search: {} }]
-        })
-      });
+    const r = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ query, include_answer: true, max_results: 5 })
+    });
+    if (r.status === 401) {
+      try { localStorage.removeItem('tavilyKey'); } catch (e) {}
+    }
+    if (!r.ok) return searchFailed(query, 'HTTP ' + r.status);
     const d = await r.json();
-    if (!r.ok) return searchFailed(query, d.error?.message || 'HTTP ' + r.status);
-    return d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'Search found nothing.';
+    const results = (d.results || []).map(x => `${x.title}: ${x.content}`).join('\n');
+    return `Today is ${new Date().toDateString()}. Prefer the newest information.\n${d.answer || ''}\n${results}`.slice(0, 6000);
   } catch (e) {
     return searchFailed(query, 'no connection');
   }
