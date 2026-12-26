@@ -230,7 +230,7 @@ async function askGemini(text, image) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss. ' +
-            'You cannot read web pages or live search results. If asked for current news or dates, say you cannot check them, and offer a search button.' +
+            'For news, release dates, scores, prices or anything current, use web_search. If it fails, say so and offer a search button. Never guess.' +
             (getName() ? ` The user's name is ${getName()}.` : '') }] },
           contents,
           tools: [{ functionDeclarations: agentTools }]
@@ -317,6 +317,7 @@ const declare = (name, description, params = []) => ({
   } })
 });
 const agentTools = [
+  declare('web_search', 'Search Google for live or current information', ['query']),
   declare('get_time', 'Current date and time on this phone'),
   declare('get_weather', 'Current temperature at the user location'),
   declare('save_note', 'Save a note', ['note']),
@@ -368,7 +369,28 @@ if (Recognition) {
   micButton.addEventListener('click', () =>
     addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
 }
+// Google Search needs its own Gemini request, separate from the phone tools.
+async function webSearch(query) {
+  try {
+    const r = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',
+      { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': localStorage.getItem('geminiKey') },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: `Today is ${new Date().toDateString()}. Search and answer briefly with the latest information: ${query}` }] }],
+          tools: [{ google_search: {} }]
+        })
+      });
+    const d = await r.json();
+    if (!r.ok) return 'Search failed: ' + (d.error?.message || 'HTTP ' + r.status);
+    return d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'Search found nothing.';
+  } catch (e) {
+    return 'Search failed: no connection.';
+  }
+}
+
 async function runTool(name, args) {
+  if (name === 'web_search') return webSearch(args.query);
   if (name === 'get_time') return new Date().toString();
   if (name === 'get_weather') return handleTools('weather');
   if (name === 'save_note') return handleTools('note ' + String(args.note).replace(/\s+/g, ' '));
