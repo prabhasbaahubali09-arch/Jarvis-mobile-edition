@@ -2,6 +2,8 @@
 // Returns a reply string, or null so the Gemini brain can handle it.
 async function handleTools(text) {
   const t = text.toLowerCase();
+  const rm = text.match(/remind me (?:in|after) (\d+) ?(seconds?|minutes?|mins?|hours?)(?: to)? (.+)/i);
+  if (rm) return addReminder(rm[1], rm[2], rm[3]);
 
   if (/^bitcoin( price)?( today)?$/.test(t)) return getBitcoin();
   if (t === 'morning briefing') {
@@ -194,6 +196,11 @@ function speak(message) {
       /^en/i.test(v.lang) && /\bmale\b|david|daniel|ravi|rishi|prabhat/i.test(v.name));
     if (male) u.voice = male;
     u.pitch = male ? 1 : 0.6;
+    u.onstart = () => mood('speaking');
+    u.onend = u.onerror = () => {
+      mood('');
+      if (talking) awakeUntil = Date.now() + 30000; // follow up without "Hey Jack"
+    };
     speechSynthesis.speak(u);
   }
 }
@@ -234,7 +241,9 @@ async function askGemini(text, image) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss. ' +
             'For news, release dates, scores, prices or anything current, use web_search. If it fails, say so and offer a search button. Never guess.' +
-            (getName() ? ` The user's name is ${getName()}.` : '') }] },
+            (getName() ? ` The user's name is ${getName()}.` : '') +
+            ' When the user tells you a lasting fact about themselves, use save_note.' +
+            ` Saved notes: ${getNotes().join('; ') || 'none'}.` }] },
           contents,
           tools: [{ functionDeclarations: agentTools }]
         })
@@ -295,6 +304,7 @@ async function send() {
   input.value = '';
   document.getElementById('actions').textContent = ''; // drop old buttons
   addMessage('You', image ? '📷 ' + text : text);
+  mood('thinking');
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
   const call = !image && !multiStep && text.match(/^(?:(?:call|dial|phone) |(?=forget number ))(.+?)[.!]?$/i);
@@ -303,6 +313,7 @@ async function send() {
     : image ? await askGemini(text, image)
     : (multiStep ? null : await handleTools(text)) ?? await askGemini(text, grabFrame());
   document.getElementById('live')?.remove(); // speak() adds the final bubble
+  mood('');
   speak(reply);
 }
 
@@ -332,31 +343,39 @@ const agentTools = [
   declare('get_weather', 'Current temperature at the user location'),
   declare('save_note', 'Save a note', ['note']),
   declare('read_notes', 'Read all saved notes'),
+  declare('set_reminder', 'Remind the user later. duration is like "10 minutes"', ['duration', 'task']),
   declare('set_timer', 'Set a timer. duration is like "5 minutes"', ['duration']),
   declare('open_link', 'Show a button the user taps to open an https or tel link (websites, Google or YouTube search, maps, phone call)', ['url', 'label'])
 ];
 // 8. MIC + WAKE WORD: tap mic once, then say "Hey Jack ..."
+let talking = false, awakeUntil = 0;
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const micButton = document.getElementById('mic');
 
 if (Recognition) {
   const rec = new Recognition();
   rec.lang = 'en-IN';
-  let on = false, awakeUntil = 0;
+  let on = false;
   const listen = () => { try { rec.start(); } catch (e) {} };
 
+  rec.onstart = () => { if (!document.body.dataset.mood) mood('listening'); };
   rec.onresult = e => {
     if (window.speechSynthesis?.speaking) return; // don't hear itself
     const said = e.results[0][0].transcript.trim();
     const wake = said.match(/\b(?:hey|hi|ok|okay) jack\b[,.]?\s*(.*)/i);
     if (!wake && Date.now() > awakeUntil) return;
     const command = wake ? wake[1] : said;
+    if (/^(stop|bye|goodbye|that's all)[.!]?$/i.test(command)) {
+      talking = false;
+      awakeUntil = 0;
+      return speak('Okay, Boss.');
+    }
+    talking = true;
     if (!command) {
       awakeUntil = Date.now() + 8000;
       speak('Yes, Boss?');
       return;
     }
-    awakeUntil = 0;
     document.getElementById('msg').value = command;
     send();
   };
@@ -369,13 +388,14 @@ if (Recognition) {
     }
   };
   rec.onend = () => {
+    if (!on && document.body.dataset.mood === 'listening') mood('');
     if (on) setTimeout(listen, 300);
     else micButton.classList.remove('on');
   };
   micButton.addEventListener('click', () => {
     on = !on;
     micButton.classList.toggle('on', on);
-    if (on) listen(); else rec.stop();
+    if (on) listen(); else { rec.stop(); talking = false; awakeUntil = 0; }
     try { localStorage.setItem('micOn', on ? '1' : ''); } catch (e) {} // remember the choice
   });
   // Mic was on last time: start listening as soon as Jack opens.
@@ -478,6 +498,10 @@ async function runTool(name, args) {
   if (name === 'get_weather') return handleTools('weather');
   if (name === 'save_note') return handleTools('note ' + String(args.note).replace(/\s+/g, ' '));
   if (name === 'read_notes') return handleTools('read notes');
+  if (name === 'set_reminder') {
+    const d = String(args.duration).match(/(\d+) ?([a-z]+)/i);
+    return d ? addReminder(d[1], d[2], args.task) : 'Invalid duration';
+  }
   if (name === 'set_timer') return handleTools('timer ' + args.duration);
   if (name === 'open_link') {
     // Phones block pop-ups that open without a tap, so show a button instead.
@@ -627,3 +651,53 @@ eyeButton.addEventListener('click', async () => {
   if (eyes.srcObject) closeEyes();
   else if (!(await openEyes())) addMessage('JACK', 'Please allow the camera, Boss.');
 });
+
+// 14. MEMORY AND REMINDERS
+function getNotes() {
+  try { return JSON.parse(localStorage.getItem('notes') || '[]'); } catch (e) { return []; }
+}
+function loadReminders() {
+  try { return JSON.parse(localStorage.getItem('reminders') || '[]'); } catch (e) { return []; }
+}
+function saveReminders(list) {
+  try { localStorage.setItem('reminders', JSON.stringify(list)); } catch (e) {}
+}
+function schedule(item) {
+  setTimeout(() => {
+    saveReminders(loadReminders().filter(x => x.id !== item.id));
+    speak(`Boss, reminder: ${item.task}`);
+  }, Math.max(0, item.at - Date.now()));
+}
+function addReminder(amount, unit, task) {
+  const u = unit[0].toLowerCase();
+  const ms = amount * (u === 'h' ? 3600000 : u === 's' ? 1000 : 60000);
+  const item = { id: Date.now(), at: Date.now() + ms, task };
+  saveReminders([...loadReminders(), item]);
+  schedule(item);
+  return `I will remind you in ${amount} ${unit}, Boss. Keep me open.`;
+}
+loadReminders().forEach(schedule);
+
+// 15. HUD: the core changes with what Jack is doing
+function mood(name) { document.body.dataset.mood = name; }
+const hud = document.createElement('style');
+hud.textContent = `
+body[data-mood=listening] #core b{animation-duration:1s}
+body[data-mood=thinking] #core i{animation-duration:1s}
+body[data-mood=speaking] #core b{animation-duration:.35s}
+body[data-mood=thinking] #core,body[data-mood=speaking] #core{opacity:1}`;
+document.head.appendChild(hud);
+
+// 16. GREETING: shown on open, spoken on the first tap (browsers block sound before that)
+(async () => {
+  const h = new Date().getHours();
+  const part = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+  const time = new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  let tapped = false, hello = '';
+  const say = () => { if (tapped && hello) { speechSynthesis?.speak(new SpeechSynthesisUtterance(hello)); hello = ''; } };
+  document.addEventListener('pointerdown', () => { tapped = true; say(); }, { once: true });
+  const weather = await handleTools('weather');
+  hello = `Good ${part}, Boss. It is ${time}. ${weather}`;
+  document.querySelector('#welcome h1').textContent = hello;
+  say();
+})();
