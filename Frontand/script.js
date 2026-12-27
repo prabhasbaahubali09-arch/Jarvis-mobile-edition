@@ -349,6 +349,7 @@ const agentTools = [
   declare('read_notes', 'Read all saved notes'),
   declare('set_reminder', 'Remind the user later. duration is like "10 minutes"', ['duration', 'task']),
   declare('set_timer', 'Set a timer. duration is like "5 minutes"', ['duration']),
+  declare('show_images', 'Show pictures inside the chat. Use when the user asks for a photo or pic', ['query']),
   declare('open_link', 'Show a button the user taps to open an https or tel link (websites, Google or YouTube search, maps, phone call)', ['url', 'label'])
 ];
 // 8. MIC + WAKE WORD: tap mic once, then say "Hey Jack ..."
@@ -447,6 +448,45 @@ async function webSearch(query) {
   }
 }
 
+// Pictures: Tavily returns image links, and Jack shows them in the chat.
+async function showImages(query) {
+  let key = null;
+  try { key = localStorage.getItem('tavilyKey'); } catch (e) {}
+  if (!key) {
+    key = (prompt('Paste your Tavily API key (free at tavily.com)') || '').trim();
+    if (!key) return 'No Tavily key, so pictures cannot be shown.';
+    try { localStorage.setItem('tavilyKey', key); } catch (e) {}
+  }
+  try {
+    const r = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ query, include_images: true, max_results: 3 })
+    });
+    if (r.status === 401) {
+      try { localStorage.removeItem('tavilyKey'); } catch (e) {}
+    }
+    if (!r.ok) return 'Picture search failed: HTTP ' + r.status;
+    const urls = ((await r.json()).images || [])
+      .map(x => typeof x === 'string' ? x : x.url)
+      .filter(u => /^https:/i.test(u)).slice(0, 3);
+    if (!urls.length) return 'No pictures found.';
+    for (const url of urls) {
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = query;
+      img.referrerPolicy = 'no-referrer';
+      img.style.cssText = 'display:block;max-width:80%;margin:0 0 8px;border-radius:12px';
+      img.onerror = () => img.remove(); // skip broken pictures
+      document.getElementById('chat').appendChild(img);
+    }
+    document.getElementById('welcome').hidden = true;
+    return 'Pictures are now shown in the chat. Do not send links.';
+  } catch (e) {
+    return 'Picture search failed: no connection.';
+  }
+}
+
 // Calling: a number dials directly, a name opens the phone's contact picker.
 // Contacts stay on the phone and are not sent to Gemini.
 function callContact(who) {
@@ -507,6 +547,7 @@ async function runTool(name, args) {
     return d ? addReminder(d[1], d[2], args.task) : 'Invalid duration';
   }
   if (name === 'set_timer') return handleTools('timer ' + args.duration);
+  if (name === 'show_images') return showImages(args.query);
   if (name === 'open_link') {
     // Phones block pop-ups that open without a tap, so show a button instead.
     if (!/^(https:|tel:\+?[\d\s-]+$)/i.test(args.url)) return 'Blocked: only https links and tel links with a real number are allowed';
