@@ -228,7 +228,7 @@ async function askGemini(text, image) {
     let model = 'gemini-flash-lite-latest';
     for (let step = 0; step < 6; step++) {
     const request = () => fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
@@ -249,16 +249,16 @@ async function askGemini(text, image) {
         r = await request();
       }
     }
-    const d = await r.json();
     if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
       const message = d.error?.message || 'HTTP ' + r.status;
       if (/api key/i.test(message)) {
         try { localStorage.removeItem('geminiKey'); } catch (e) {}
       }
       return 'Gemini error: ' + message;
     }
-    const content = d.candidates?.[0]?.content;
-    const calls = content?.parts?.filter(p => p.functionCall) || [];
+    const content = await readStream(r);
+    const calls = content.parts.filter(p => p.functionCall);
     if (calls.length) {
       contents.push(content);
       const parts = [];
@@ -269,7 +269,7 @@ async function askGemini(text, image) {
       contents.push({ role: 'user', parts });
       continue;
     }
-    const answer = d.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('');
+    const answer = content.parts.filter(p => !p.thought).map(p => p.text || '').join('');
     if (!answer) return 'No answer, Boss.';
     chatHistory.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: answer }] });
     chatHistory.splice(0, chatHistory.length - 10);
@@ -284,9 +284,12 @@ async function askGemini(text, image) {
 // 7. SEND
 async function send() {
   const input = document.getElementById('msg');
-  const image = pendingImage;
+  let image = pendingImage;
   const text = input.value.trim() || (image ? 'What is in this photo?' : '');
   if (!text) return;
+  if (!image && /\b(what (do|can) you see|look at (this|that)|what('s| is) (this|that|in front of me))\b/i.test(text)) {
+    if (!(await openEyes())) return speak('I cannot open the camera, Boss. Please allow it.');
+  }
   pendingImage = null;
   input.placeholder = 'Message JACK...';
   input.value = '';
@@ -295,9 +298,11 @@ async function send() {
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
   const call = !image && !multiStep && text.match(/^(?:(?:call|dial|phone) |(?=forget number ))(.+?)[.!]?$/i);
-  const reply = call ? callContact(call[1])
+  // With the eyes open, anything that goes to Gemini takes a fresh frame with it.
+  let reply = call ? callContact(call[1])
     : image ? await askGemini(text, image)
-    : (multiStep ? null : await handleTools(text)) ?? await askGemini(text);
+    : (multiStep ? null : await handleTools(text)) ?? await askGemini(text, grabFrame());
+  document.getElementById('live')?.remove(); // speak() adds the final bubble
   speak(reply);
 }
 
@@ -358,6 +363,8 @@ if (Recognition) {
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       on = false;
+      micButton.classList.remove('on');
+      try { localStorage.removeItem('micOn'); } catch (err) {}
       addMessage('JACK', 'Please allow the mic, Boss.');
     }
   };
@@ -369,7 +376,16 @@ if (Recognition) {
     on = !on;
     micButton.classList.toggle('on', on);
     if (on) listen(); else rec.stop();
+    try { localStorage.setItem('micOn', on ? '1' : ''); } catch (e) {} // remember the choice
   });
+  // Mic was on last time: start listening as soon as Jack opens.
+  try {
+    if (localStorage.getItem('micOn')) {
+      on = true;
+      micButton.classList.add('on');
+      listen();
+    }
+  } catch (e) {}
 } else {
   micButton.addEventListener('click', () =>
     addMessage('JACK', 'This browser has no mic support. Please use Chrome, Boss.'));
@@ -534,3 +550,80 @@ async function getNews() {
 
 // 11. OFFLINE
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// 12. STREAMING: show words as they arrive
+async function readStream(r) {
+  const reader = r.body.getReader(), decoder = new TextDecoder();
+  const parts = [];
+  let buffer = '', bubble = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += done ? '\n' : decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data:')) continue;
+      const data = JSON.parse(line.slice(5));
+      if (data.error) throw new Error(data.error.message);
+      for (const p of data.candidates?.[0]?.content?.parts || []) {
+        parts.push(p); // keep every part as sent; tool calls need this
+        if (!p.text || p.thought) continue;
+        if (!bubble) {
+          document.getElementById('live')?.remove();
+          addMessage('JACK', '');
+          bubble = document.getElementById('chat').lastChild;
+          bubble.id = 'live';
+        }
+        bubble.textContent += p.text;
+        const scroll = document.getElementById('scroll');
+        scroll.scrollTop = scroll.scrollHeight;
+      }
+    }
+    if (done) return { role: 'model', parts };
+  }
+}
+
+// 13. LIVE VISION: the eye button, or ask "what do you see"
+const eyes = document.createElement('video');
+eyes.muted = true;
+eyes.playsInline = true;
+eyes.hidden = true;
+eyes.style.cssText = 'position:fixed;top:60px;right:10px;width:120px;border:2px solid #0ff;border-radius:12px;z-index:20';
+document.body.appendChild(eyes);
+const eyeButton = document.createElement('button');
+eyeButton.type = 'button';
+eyeButton.className = 'icon';
+eyeButton.textContent = '👁';
+eyeButton.setAttribute('aria-label', 'Live vision');
+document.getElementById('mic').before(eyeButton);
+
+async function openEyes() {
+  if (eyes.srcObject) return true;
+  try {
+    eyes.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    await eyes.play();
+    eyes.hidden = false;
+    return true;
+  } catch (e) {
+    closeEyes();
+    return false;
+  }
+}
+function closeEyes() {
+  eyes.srcObject?.getTracks().forEach(t => t.stop());
+  eyes.srcObject = null;
+  eyes.hidden = true;
+}
+function grabFrame() {
+  if (!eyes.srcObject || !eyes.videoWidth) return undefined;
+  const scale = Math.min(1, 768 / Math.max(eyes.videoWidth, eyes.videoHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = eyes.videoWidth * scale;
+  canvas.height = eyes.videoHeight * scale;
+  canvas.getContext('2d').drawImage(eyes, 0, 0, canvas.width, canvas.height);
+  return { mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.7).split(',')[1] };
+}
+eyeButton.addEventListener('click', async () => {
+  if (eyes.srcObject) closeEyes();
+  else if (!(await openEyes())) addMessage('JACK', 'Please allow the camera, Boss.');
+});
