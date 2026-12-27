@@ -239,12 +239,16 @@ async function askGemini(text, image) {
       { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: 'You are JACK. Reply briefly and call the user Boss. ' +
+          systemInstruction: { parts: [{ text: 'You are JACK, a warm and friendly assistant. Call the user Boss. Talk naturally. ' +
+            'When greeted, reply warmly and ask how they are. Keep other answers short unless asked for details. ' +
+            'When a task needs several independent tools, call them all at once. ' +
             'For news, release dates, scores, prices or anything current, use web_search. If it fails, say so and offer a search button. Never guess.' +
             (getName() ? ` The user's name is ${getName()}.` : '') +
             ' When the user tells you a lasting fact about themselves, use save_note.' +
             ` Saved notes: ${getNotes().join('; ') || 'none'}.` }] },
           contents,
+          // Least thinking = fastest reply. The backup model does not accept MINIMAL.
+          generationConfig: { thinkingConfig: { thinkingLevel: model.includes('lite') ? 'MINIMAL' : 'LOW' } },
           tools: [{ functionDeclarations: agentTools }]
         })
       });
@@ -270,11 +274,11 @@ async function askGemini(text, image) {
     const calls = content.parts.filter(p => p.functionCall);
     if (calls.length) {
       contents.push(content);
-      const parts = [];
-      for (const { functionCall: f } of calls) {
+      // Run all requested tools at the same time.
+      const parts = await Promise.all(calls.map(async ({ functionCall: f }) => {
         const result = await runTool(f.name, f.args || {});
-        parts.push({ functionResponse: { name: f.name, ...(f.id && { id: f.id }), response: { result } } });
-      }
+        return { functionResponse: { name: f.name, ...(f.id && { id: f.id }), response: { result } } };
+      }));
       contents.push({ role: 'user', parts });
       continue;
     }
@@ -429,7 +433,7 @@ async function webSearch(query) {
     const r = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({ query, include_answer: true, max_results: 5 })
+      body: JSON.stringify({ query, include_answer: true, max_results: 3 })
     });
     if (r.status === 401) {
       try { localStorage.removeItem('tavilyKey'); } catch (e) {}
