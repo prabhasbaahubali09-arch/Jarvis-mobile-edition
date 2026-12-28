@@ -186,8 +186,12 @@ function getName() {
 }
 
 // 4. VOICE
+let lastSpoken = ''; // reply already read aloud while streaming
 function speak(message) {
   addMessage('JACK', message);
+  say(message);
+}
+function say(message) {
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(message);
     u.lang = /[\u0C00-\u0C7F]/.test(message) ? 'te-IN' : 'en-IN';
@@ -314,6 +318,7 @@ async function send() {
   document.getElementById('actions').textContent = ''; // drop old buttons
   addMessage('You', image ? '📷 ' + text : text);
   mood('thinking');
+  lastSpoken = '';
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
   const call = !image && !multiStep && text.match(/^(?:(?:call|dial|phone) |(?=forget number ))(.+?)[.!]?$/i);
@@ -322,6 +327,7 @@ async function send() {
     : image ? await askGemini(text, image)
     : (multiStep ? null : await handleTools(text)) ?? await askGemini(text, grabFrame());
   document.getElementById('live')?.remove(); // speak() adds the final bubble
+  if (lastSpoken && reply === lastSpoken) return addMessage('JACK', reply); // already spoken
   mood('');
   speak(reply);
 }
@@ -630,7 +636,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 async function readStream(r) {
   const reader = r.body.getReader(), decoder = new TextDecoder();
   const parts = [];
-  let buffer = '', bubble = null;
+  let buffer = '', bubble = null, pending = '', full = '';
   for (;;) {
     const { done, value } = await reader.read();
     buffer += done ? '\n' : decoder.decode(value, { stream: true });
@@ -650,11 +656,23 @@ async function readStream(r) {
           bubble.id = 'live';
         }
         bubble.textContent += p.text;
+        full += p.text;
+        pending += p.text;
+        // Speak each sentence as soon as it is complete.
+        let m;
+        while ((m = pending.match(/^[\s\S]*?[.!?\u0964](?=\s)/))) {
+          say(m[0]);
+          pending = pending.slice(m[0].length);
+        }
         const scroll = document.getElementById('scroll');
         scroll.scrollTop = scroll.scrollHeight;
       }
     }
-    if (done) return { role: 'model', parts };
+    if (done) {
+      if (pending.trim()) say(pending);
+      lastSpoken = full;
+      return { role: 'model', parts };
+    }
   }
 }
 
