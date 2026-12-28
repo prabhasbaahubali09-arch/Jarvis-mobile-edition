@@ -199,12 +199,16 @@ function say(message) {
     const male = speechSynthesis.getVoices().find(v =>
       /^en/i.test(v.lang) && /\bmale\b|david|daniel|ravi|rishi|prabhat/i.test(v.name));
     if (male && u.lang === 'en-IN') u.voice = male;
-    u.pitch = male ? 1 : 0.6;
+    // Telugu: use the phone's Telugu voice at normal pitch (low pitch distorts it).
+    const telugu = u.lang === 'te-IN' && speechSynthesis.getVoices().find(v => /^te/i.test(v.lang));
+    if (telugu) u.voice = telugu;
+    u.pitch = u.lang === 'te-IN' || male ? 1 : 0.6;
     u.onstart = () => mood('speaking');
     u.onend = u.onerror = () => {
       mood('');
       if (talking) awakeUntil = Date.now() + 30000; // follow up without "Hey Jack"
     };
+    try { u.rate = Number(localStorage.getItem('rate')) || 1; } catch (e) {}
     speechSynthesis.speak(u);
   }
 }
@@ -246,7 +250,7 @@ async function askGemini(text, image) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are JACK, a warm and friendly assistant. Call the user Boss. Talk naturally. ' +
             'Speak like a real person, calm and a little witty, like Jarvis. Your replies are read aloud, so use plain sentences with no markdown, stars or lists. ' +
-            'Reply in the language the user uses, such as Telugu, Hindi or English. ' +
+            'Reply in the language the user uses, such as Telugu, Hindi or English. Always write Telugu in Telugu script, never in English letters, in simple spoken Telugu. ' +
             'You already have a camera, live vision, voice, web search, reminders, notes and calling. Never suggest these as new features. ' +
             'When greeted, reply warmly and ask how they are. Keep other answers short unless asked for details. ' +
             'When a task needs several independent tools, call them all at once. ' +
@@ -317,13 +321,26 @@ async function send() {
   input.value = '';
   document.getElementById('actions').textContent = ''; // drop old buttons
   addMessage('You', image ? '📷 ' + text : text);
+  const speed = text.match(/^(?:speak|talk) (slower|faster|normal)[.!]?$/i);
+  if (speed) {
+    let rate = 1;
+    try {
+      const old = Number(localStorage.getItem('rate')) || 1;
+      const way = speed[1].toLowerCase();
+      rate = way === 'slower' ? Math.max(0.6, old - 0.2) : way === 'faster' ? Math.min(1.6, old + 0.2) : 1;
+      localStorage.setItem('rate', rate);
+    } catch (e) {}
+    return speak('Okay, Boss. Is this speed good?');
+  }
   mood('thinking');
   lastSpoken = '';
   // Single commands run directly. Multi-step ones (and anything else) go to the agent.
   const multiStep = /,|\b(and|then)\b/i.test(text);
   const call = !image && !multiStep && text.match(/^(?:(?:call|dial|phone) |(?=forget number ))(.+?)[.!]?$/i);
   // With the eyes open, anything that goes to Gemini takes a fresh frame with it.
-  let reply = call ? callContact(call[1])
+  const morning = !image && /^good morning( jack)?[.!]?$/i.test(text);
+  let reply = morning ? await askGemini('Good morning. Give me a short briefing: use get_weather, web_search for top India news today, and read_notes.')
+    : call ? callContact(call[1])
     : image ? await askGemini(text, image)
     : (multiStep ? null : await handleTools(text)) ?? await askGemini(text, grabFrame());
   document.getElementById('live')?.remove(); // speak() adds the final bubble
@@ -372,6 +389,19 @@ const micButton = document.getElementById('mic');
 if (Recognition) {
   const rec = new Recognition();
   rec.lang = 'en-IN';
+  try { rec.lang = localStorage.getItem('micLang') || 'en-IN'; } catch (e) {}
+  const langButton = document.createElement('button');
+  langButton.type = 'button';
+  langButton.className = 'icon';
+  langButton.textContent = rec.lang === 'te-IN' ? 'తె' : 'EN';
+  langButton.setAttribute('aria-label', 'Mic language');
+  micButton.before(langButton);
+  langButton.addEventListener('click', () => {
+    rec.lang = rec.lang === 'en-IN' ? 'te-IN' : 'en-IN';
+    langButton.textContent = rec.lang === 'te-IN' ? 'తె' : 'EN';
+    try { localStorage.setItem('micLang', rec.lang); } catch (e) {}
+    rec.stop(); // restarts in the new language if the mic is on
+  });
   let on = false;
   const listen = () => { try { rec.start(); } catch (e) {} };
 
@@ -379,7 +409,7 @@ if (Recognition) {
   rec.onresult = e => {
     if (window.speechSynthesis?.speaking) return; // don't hear itself
     const said = e.results[0][0].transcript.trim();
-    const wake = said.match(/\b(?:hey|hi|ok|okay) jack\b[,.]?\s*(.*)/i);
+    const wake = said.match(/(?:\b(?:hey|hi|ok|okay) jack\b|(?:హే|హాయ్|ఓకే) ?(?:జాక్|జాక్‌))[,.]?\s*(.*)/i);
     if (!wake && Date.now() > awakeUntil) return;
     const command = wake ? wake[1] : said;
     if (/^(stop|bye|goodbye|that's all)[.!]?$/i.test(command)) {
