@@ -190,11 +190,11 @@ function speak(message) {
   addMessage('JACK', message);
   if ('speechSynthesis' in window) {
     const u = new SpeechSynthesisUtterance(message);
-    u.lang = 'en-IN';
+    u.lang = /[\u0C00-\u0C7F]/.test(message) ? 'te-IN' : 'en-IN';
     // Use a male voice if the phone lists one; the lower pitch helps when it does not.
     const male = speechSynthesis.getVoices().find(v =>
       /^en/i.test(v.lang) && /\bmale\b|david|daniel|ravi|rishi|prabhat/i.test(v.name));
-    if (male) u.voice = male;
+    if (male && u.lang === 'en-IN') u.voice = male;
     u.pitch = male ? 1 : 0.6;
     u.onstart = () => mood('speaking');
     u.onend = u.onerror = () => {
@@ -218,7 +218,8 @@ function addMessage(who, message) {
 }
 
 // 6. GEMINI BRAIN
-const chatHistory = []; // recent turns, cleared on reload or CLEAR CHAT
+const chatHistory = []; // recent turns, kept until CLEAR CHAT
+try { chatHistory.push(...JSON.parse(localStorage.getItem('history') || '[]')); } catch (e) {}
 // The key is typed in once and kept in this browser. Never write it in this file: the repo is public.
 async function askGemini(text, image) {
   if (!navigator.onLine) return 'I am offline, Boss. That needs the internet.';
@@ -240,6 +241,9 @@ async function askGemini(text, image) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: 'You are JACK, a warm and friendly assistant. Call the user Boss. Talk naturally. ' +
+            'Speak like a real person, calm and a little witty, like Jarvis. Your replies are read aloud, so use plain sentences with no markdown, stars or lists. ' +
+            'Reply in the language the user uses, such as Telugu, Hindi or English. ' +
+            'You already have a camera, live vision, voice, web search, reminders, notes and calling. Never suggest these as new features. ' +
             'When greeted, reply warmly and ask how they are. Keep other answers short unless asked for details. ' +
             'When a task needs several independent tools, call them all at once. ' +
             'For news, release dates, scores, prices or anything current, use web_search. If it fails, say so and offer a search button. Never guess.' +
@@ -286,6 +290,7 @@ async function askGemini(text, image) {
     if (!answer) return 'No answer, Boss.';
     chatHistory.push({ role: 'user', parts: [{ text }] }, { role: 'model', parts: [{ text: answer }] });
     chatHistory.splice(0, chatHistory.length - 10);
+    try { localStorage.setItem('history', JSON.stringify(chatHistory)); } catch (e) {}
     return answer;
     }
     return 'That task took too many steps, Boss.';
@@ -329,6 +334,7 @@ document.getElementById('msg').addEventListener('keydown', e => {
 document.getElementById('clear').addEventListener('click', () => {
   document.getElementById('chat').textContent = '';
   chatHistory.length = 0;
+  try { localStorage.removeItem('history'); } catch (e) {}
 });
 
 
@@ -746,3 +752,6 @@ document.head.appendChild(hud);
   document.querySelector('#welcome h1').textContent = hello;
   say();
 })();
+
+// 17. TAP THE CHAT TO STOP JACK TALKING
+document.getElementById('scroll').addEventListener('click', () => window.speechSynthesis?.cancel());
